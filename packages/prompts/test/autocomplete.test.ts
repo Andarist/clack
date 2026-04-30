@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { autocomplete, autocompleteMultiselect } from '../src/autocomplete.js';
+import {
+	autocomplete,
+	autocompleteGroupMultiselect,
+	autocompleteMultiselect,
+} from '../src/autocomplete.js';
 import { isCancel, updateSettings } from '../src/index.js';
 import { MockReadable, MockWritable } from './test-utils.js';
 
@@ -495,6 +499,104 @@ describe('autocompleteMultiselect', () => {
 		input.emit('keypress', '', { name: 'return' });
 		const value = await result;
 		expect(value).toEqual([]);
+	});
+});
+
+describe('autocompleteGroupMultiselect', () => {
+	let input: MockReadable;
+	let output: MockWritable;
+	const groupedOptions = {
+		fruits: [
+			{ value: 'apple', label: 'Apple' },
+			{ value: 'banana', label: 'Banana' },
+		],
+		vegetables: [
+			{ value: 'carrot', label: 'Carrot' },
+			{ value: 'spinach', label: 'Spinach' },
+		],
+	};
+
+	beforeEach(() => {
+		input = new MockReadable();
+		output = new MockWritable();
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	test('selects a filtered item from a matching group', async () => {
+		const result = autocompleteGroupMultiselect({
+			message: 'Select produce',
+			options: groupedOptions,
+			input,
+			output,
+		});
+
+		input.emit('keypress', 's', { name: 's' });
+		input.emit('keypress', 'p', { name: 'p' });
+		input.emit('keypress', 'i', { name: 'i' });
+		input.emit('keypress', 'n', { name: 'n' });
+		input.emit('keypress', '', { name: 'tab' });
+		input.emit('keypress', '', { name: 'return' });
+
+		const value = await result;
+		expect(value).toEqual(['spinach']);
+	});
+
+	test('selects an entire group when the group header is focused', async () => {
+		const result = autocompleteGroupMultiselect({
+			message: 'Select produce',
+			options: groupedOptions,
+			input,
+			output,
+		});
+
+		input.emit('keypress', 'v', { name: 'v' });
+		input.emit('keypress', 'e', { name: 'e' });
+		input.emit('keypress', 'g', { name: 'g' });
+		input.emit('keypress', '', { name: 'tab' });
+		input.emit('keypress', '', { name: 'return' });
+
+		const value = await result;
+		expect(value).toEqual(['carrot', 'spinach']);
+	});
+
+	test('skips group headers when selectableGroups is false', async () => {
+		const result = autocompleteGroupMultiselect({
+			message: 'Select produce',
+			options: groupedOptions,
+			selectableGroups: false,
+			input,
+			output,
+		});
+
+		input.emit('keypress', 'v', { name: 'v' });
+		input.emit('keypress', 'e', { name: 'e' });
+		input.emit('keypress', 'g', { name: 'g' });
+		input.emit('keypress', '', { name: 'tab' });
+		input.emit('keypress', '', { name: 'return' });
+
+		const value = await result;
+		expect(value).toEqual(['carrot']);
+	});
+
+	test('respects required selection validation', async () => {
+		const result = autocompleteGroupMultiselect({
+			message: 'Select produce',
+			options: groupedOptions,
+			required: true,
+			input,
+			output,
+		});
+
+		input.emit('keypress', '', { name: 'return' });
+		input.emit('keypress', '', { name: 'tab' });
+		input.emit('keypress', '', { name: 'return' });
+
+		const value = await result;
+		expect(value).toEqual(['apple', 'banana']);
+		expect(output.buffer.join('')).toContain('Please select at least one item');
 	});
 });
 

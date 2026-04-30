@@ -1,9 +1,14 @@
 import { styleText } from 'node:util';
-import { AutocompletePrompt, settings } from '@clack/core';
+import {
+	AutocompletePrompt,
+	GroupAutocompleteMultiSelectPrompt,
+	settings,
+} from '@clack/core';
 import {
 	type CommonOptions,
 	S_BAR,
 	S_BAR_END,
+	S_CHECKBOX_ACTIVE,
 	S_CHECKBOX_INACTIVE,
 	S_CHECKBOX_SELECTED,
 	S_RADIO_ACTIVE,
@@ -39,6 +44,20 @@ function getSelectedOptions<T>(values: T[], options: Option<T>[]): Option<T>[] {
 	}
 
 	return results;
+}
+
+export interface AutocompleteGroupMultiSelectOptions<Value> extends CommonOptions {
+	message: string;
+	options: Record<string, Option<Value>[]>;
+	maxItems?: number;
+	placeholder?: string;
+	initialValues?: Value[];
+	required?: boolean;
+	cursorAt?: Value;
+	selectableGroups?: boolean;
+	groupSpacing?: number;
+	validate?: (value: Value[] | undefined) => string | Error | undefined;
+	filter?: (search: string, option: Option<Value>) => boolean;
 }
 
 interface AutocompleteSharedOptions<Value> extends CommonOptions {
@@ -379,5 +398,200 @@ export const autocompleteMultiselect = <Value>(opts: AutocompleteMultiSelectOpti
 	});
 
 	// Return the result or cancel symbol
+	return prompt.prompt() as Promise<Value[] | symbol>;
+};
+
+export const autocompleteGroupMultiselect = <Value>(opts: AutocompleteGroupMultiSelectOptions<Value>) => {
+	const selectableGroups = opts.selectableGroups ?? true;
+	const groupSpacing = Math.max(0, opts.groupSpacing ?? 0);
+	const prompt = new GroupAutocompleteMultiSelectPrompt({
+		options: opts.options,
+		filter:
+			opts.filter ??
+			((search: string, option: Option<Value>) => {
+				return getFilteredOption(search, option);
+			}),
+		placeholder: opts.placeholder,
+		initialValues: opts.initialValues,
+		cursorAt: opts.cursorAt,
+		selectableGroups,
+		signal: opts.signal,
+		input: opts.input,
+		output: opts.output,
+		validate(selected: Value[] | undefined) {
+			if (opts.required && (selected === undefined || selected.length === 0)) {
+				return 'Please select at least one item';
+			}
+			return opts.validate?.(selected);
+		},
+		render() {
+			const hasGuide = opts.withGuide ?? settings.withGuide;
+			const title = `${hasGuide ? `${styleText('gray', S_BAR)}\n` : ''}${symbol(this.state)}  ${
+				opts.message
+			}\n`;
+			const userInput = this.userInput;
+			const placeholder = opts.placeholder;
+			const showPlaceholder = userInput === '' && placeholder !== undefined;
+			const searchText =
+				this.isNavigating || showPlaceholder
+					? styleText('dim', showPlaceholder ? placeholder : userInput)
+					: this.userInputWithCursor;
+			const matches =
+				this.filteredOptions.length !== this.options.length
+					? styleText(
+							'dim',
+							` (${this.filteredOptions.length} match${this.filteredOptions.length === 1 ? '' : 'es'})`
+						)
+					: '';
+			const opt = (
+				option: (typeof this.filteredOptions)[number],
+				state:
+					| 'inactive'
+					| 'active'
+					| 'selected'
+					| 'active-selected'
+					| 'group-active'
+					| 'group-active-selected'
+					| 'disabled'
+					| 'submitted'
+					| 'cancelled',
+				options: (typeof this.filteredOptions) = []
+			) => {
+				const label = option.label ?? String(option.value);
+				const isItem = typeof option.group === 'string';
+				const next = isItem && (options[options.indexOf(option) + 1] ?? { group: true });
+				const isLast = isItem && next && next.group === true;
+				const prefix = isItem ? (selectableGroups ? `${isLast ? S_BAR_END : S_BAR} ` : '  ') : '';
+				let spacingPrefix = '';
+				if (groupSpacing > 0 && !isItem && options.indexOf(option) > 0) {
+					const spacingPrefixText = `\n${styleText('cyan', S_BAR)}`;
+					spacingPrefix = `${spacingPrefixText.repeat(groupSpacing - 1)}${spacingPrefixText}  `;
+				}
+
+				if (state === 'disabled') {
+					if (isItem) {
+						return `${spacingPrefix}${styleText('gray', S_CHECKBOX_INACTIVE)} ${styleText(
+							['strikethrough', 'gray'],
+							label
+						)}`;
+					}
+					const unselectedCheckbox = selectableGroups ? styleText('dim', S_CHECKBOX_INACTIVE) : '';
+					return `${spacingPrefix}${styleText('dim', prefix)}${unselectedCheckbox} ${styleText('dim', label)}`;
+				}
+				if (state === 'active') {
+					return `${spacingPrefix}${styleText('dim', prefix)}${styleText('cyan', S_CHECKBOX_ACTIVE)} ${label}${
+						'hint' in option && option.hint ? ` ${styleText('dim', `(${option.hint})`)}` : ''
+					}`;
+				}
+				if (state === 'group-active') {
+					return `${spacingPrefix}${prefix}${styleText('cyan', S_CHECKBOX_ACTIVE)} ${styleText('dim', label)}`;
+				}
+				if (state === 'group-active-selected') {
+					return `${spacingPrefix}${prefix}${styleText('green', S_CHECKBOX_SELECTED)} ${styleText('dim', label)}`;
+				}
+				if (state === 'selected') {
+					const selectedCheckbox =
+						isItem || selectableGroups ? styleText('green', S_CHECKBOX_SELECTED) : '';
+					return `${spacingPrefix}${styleText('dim', prefix)}${selectedCheckbox} ${styleText('dim', label)}${
+						'hint' in option && option.hint ? ` ${styleText('dim', `(${option.hint})`)}` : ''
+					}`;
+				}
+				if (state === 'cancelled') {
+					return `${styleText(['strikethrough', 'dim'], label)}`;
+				}
+				if (state === 'active-selected') {
+					return `${spacingPrefix}${styleText('dim', prefix)}${styleText('green', S_CHECKBOX_SELECTED)} ${label}${
+						'hint' in option && option.hint ? ` ${styleText('dim', `(${option.hint})`)}` : ''
+					}`;
+				}
+				if (state === 'submitted') {
+					return `${styleText('dim', label)}`;
+				}
+				const unselectedCheckbox =
+					isItem || selectableGroups ? styleText('dim', S_CHECKBOX_INACTIVE) : '';
+				return `${spacingPrefix}${styleText('dim', prefix)}${unselectedCheckbox} ${styleText('dim', label)}`;
+			};
+
+			switch (this.state) {
+				case 'submit': {
+					const selectedOptions = this.options
+						.filter(
+							(option) => option.group !== true && this.selectedValues.includes(option.value as Value)
+						)
+						.map((option) => opt(option, 'submitted'));
+					const optionsText =
+						selectedOptions.length === 0 ? styleText('dim', 'none') : selectedOptions.join(styleText('dim', ', '));
+					return `${title}${hasGuide ? `${styleText('gray', S_BAR)}  ` : ''}${optionsText}`;
+				}
+				case 'cancel': {
+					return `${title}${hasGuide ? `${styleText('gray', S_BAR)}  ` : ''}${styleText(
+						['strikethrough', 'dim'],
+						userInput
+					)}`;
+				}
+				default: {
+					const barStyle = this.state === 'error' ? 'yellow' : 'cyan';
+					const guidePrefix = hasGuide ? `${styleText(barStyle, S_BAR)}  ` : '';
+					const guidePrefixEnd = hasGuide ? styleText(barStyle, S_BAR_END) : '';
+					const instructions = [
+						`${styleText('dim', '↑/↓')} to navigate`,
+						`${styleText('dim', this.isNavigating ? 'Space/Tab:' : 'Tab:')} select`,
+						`${styleText('dim', 'Enter:')} confirm`,
+						`${styleText('dim', 'Type:')} to search`,
+					];
+					const noResults =
+						this.filteredOptions.length === 0 && userInput
+							? [`${guidePrefix}${styleText('yellow', 'No matches found')}`]
+							: [];
+					const errorMessage =
+						this.state === 'error' ? [`${guidePrefix}${styleText('yellow', this.error)}`] : [];
+					const headerLines = [
+						...`${title}${hasGuide ? styleText(barStyle, S_BAR) : ''}`.split('\n'),
+						`${guidePrefix}${styleText('dim', 'Search:')} ${searchText}${matches}`,
+						...noResults,
+						...errorMessage,
+					];
+					const footerLines = [`${guidePrefix}${instructions.join(' • ')}`, guidePrefixEnd];
+					const displayOptions = limitOptions({
+						cursor: this.cursor,
+						options: this.filteredOptions,
+						style: (option, active) => {
+							if (this.isOptionDisabled(option)) {
+								return opt(option, 'disabled', this.filteredOptions);
+							}
+							const selected =
+								(option.group === true && this.isGroupSelected(`${option.value}`)) ||
+								(option.group !== true && this.selectedValues.includes(option.value as Value));
+							const groupActive =
+								!active &&
+								option.group === true &&
+								typeof this.focusedOption?.group === 'string' &&
+								this.focusedOption.group === option.value;
+							if (groupActive) {
+								return opt(option, selected ? 'group-active-selected' : 'group-active', this.filteredOptions);
+							}
+							if (active && selected) {
+								return opt(option, 'active-selected', this.filteredOptions);
+							}
+							if (selected) {
+								return opt(option, 'selected', this.filteredOptions);
+							}
+							return opt(option, active ? 'active' : 'inactive', this.filteredOptions);
+						},
+						maxItems: opts.maxItems,
+						output: opts.output,
+						rowPadding: headerLines.length + footerLines.length,
+					});
+
+					return [
+						...headerLines,
+						...displayOptions.map((option) => `${guidePrefix}${option}`),
+						...footerLines,
+					].join('\n');
+				}
+			}
+		},
+	});
+
 	return prompt.prompt() as Promise<Value[] | symbol>;
 };

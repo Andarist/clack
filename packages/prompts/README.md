@@ -11,7 +11,7 @@ Effortlessly build beautiful command-line apps 🪄 [Try the demo](https://stack
 - 🤏 80% smaller than other options
 - 💎 Beautiful, minimal UI
 - ✅ Simple API
-- 🧱 Comes with `text`, `password`, `confirm`, `date`, `select`, `autocomplete`, `selectKey`, `multiselect`, `path`, and `spinner` components
+- 🧱 Comes with `text`, `password`, `confirm`, `date`, `select`, `autocomplete`, `selectKey`, `multiselect`, `autocompleteMultiselect`, `groupMultiselect`, `autocompleteGroupMultiselect`, `path`, and `spinner` components
 
 ## Basics
 
@@ -184,6 +184,29 @@ import { groupMultiselect } from '@clack/prompts';
 
 const basket = await groupMultiselect({
   message: 'Select your favorite fruits and vegetables:',
+  options: {
+    fruits: [
+      { value: 'apple', label: 'apple' },
+      { value: 'banana', label: 'banana' },
+      { value: 'cherry', label: 'cherry' },
+    ],
+    vegetables: [
+      { value: 'carrot', label: 'carrot' },
+      { value: 'spinach', label: 'spinach' },
+      { value: 'potato', label: 'potato' },
+    ]
+  }
+});
+```
+
+For large grouped lists, `autocompleteGroupMultiselect` combines type-ahead filtering with grouped multi-select behavior:
+
+```js
+import { autocompleteGroupMultiselect } from '@clack/prompts';
+
+const basket = await autocompleteGroupMultiselect({
+  message: 'Select your favorite fruits and vegetables:',
+  placeholder: 'Type to filter...',
   options: {
     fruits: [
       { value: 'apple', label: 'apple' },
